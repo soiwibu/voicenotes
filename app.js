@@ -1,7 +1,12 @@
 const $ = (id) => document.getElementById(id);
 const views = ["home", "rec", "work", "result"];
 // Nhớ bản đang xem: nếu iPhone thiếu RAM tự tải lại trang thì mở lại đúng bản đó, không bị văng về đầu.
-const show = (v) => { views.forEach((x) => ($(x).hidden = x !== v)); if (v !== "result") sessionStorage.removeItem("open"); };
+let updatePending = false; // có bản mới nhưng đang thu/chép: chờ xong rồi mới tải lại
+const show = (v) => {
+  views.forEach((x) => ($(x).hidden = x !== v));
+  if (v !== "result") sessionStorage.removeItem("open");
+  if (updatePending && (v === "home" || v === "result")) location.reload();
+};
 const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 const mb = (b) => Math.round(b / 1048576) + " MB";
@@ -225,4 +230,28 @@ $("srtBtn").onclick = () => out(cur.name + ".srt", srt(), "application/x-subrip"
 renderCfg(); renderList();
 const reopen = sessionStorage.getItem("open");
 if (reopen) openNote(reopen); else show("home");
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// ---------- Tự cập nhật ----------
+// Mỗi lần mở app (hoặc quay lại app) đều hỏi có bản mới không. Có thì tự tải lại trang,
+// trừ lúc đang thu âm / đang chép lời: khi đó đợi xong việc rồi mới tải lại.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  let hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadSW) return (hadSW = true); // lần cài đầu tiên, không cần tải lại
+    if (rec || job) { updatePending = true; toast("Có bản mới, sẽ cập nhật khi xong việc"); }
+    else location.reload();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+  });
+}
+$("updBtn").onclick = async () => {
+  toast("Đang kiểm tra cập nhật…");
+  try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+  sessionStorage.setItem("checked", "1"); location.reload(); // tải lại = lấy code mới nhất trên mạng
+};
+navigator.serviceWorker?.ready.then(() => caches.keys()).then((ks) => {
+  const v = ks.find((k) => k.startsWith("voicenotes-"));
+  if (v) $("ver").textContent = "Phiên bản " + v.replace("voicenotes-", "");
+  if (sessionStorage.getItem("checked")) { sessionStorage.removeItem("checked"); toast("Đang dùng bản mới nhất" + (v ? " (" + v.replace("voicenotes-", "") + ")" : "")); }
+}).catch(() => {});
