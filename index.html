@@ -51,7 +51,8 @@
     </div>
 
     <div id="notesBox" hidden>
-      <h2>Bản đã chép</h2>
+      <div class="list-head"><h2>Bản ghi trong máy</h2><span id="usage" class="hint"></span></div>
+      <p id="appUsage" class="hint"></p>
       <ul id="notes"></ul>
     </div>
 
@@ -97,6 +98,10 @@
       <button id="shareBtn">Chia sẻ</button>
       <button id="txtBtn">Lưu .txt</button>
       <button id="srtBtn">Lưu .srt</button>
+    </div>
+    <div class="actions manage">
+      <button id="renameBtn">Đổi tên</button>
+      <button id="redoBtn">Chép lại</button>
     </div>
     <button class="danger" id="delBtn">Xóa bản này</button>
   </section>

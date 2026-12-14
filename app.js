@@ -10,6 +10,8 @@ const show = (v) => {
 const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 const mb = (b) => Math.round(b / 1048576) + " MB";
+const size = (b) => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB");
+const when = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
 
 // ---------- Cài đặt ----------
 const cfg = { lang: "auto", model: "base", ...JSON.parse(localStorage.getItem("cfg") || "{}") };
@@ -41,17 +43,27 @@ const saveFile = (id, f) => tx("files", "readwrite", (s) => s.put(f, id));
 const getFile = (id) => tx("files", "readonly", (s) => s.get(id));
 async function delNote(id) { await tx("notes", "readwrite", (s) => s.delete(id)); await tx("files", "readwrite", (s) => s.delete(id)); }
 
-// ---------- Danh sách ----------
+// ---------- Danh sách bản ghi trong máy ----------
+// Xin iPhone giữ dữ liệu lâu dài (không tự xóa khi máy thiếu chỗ).
+navigator.storage?.persist?.().catch(() => {});
+const sizes = {}; // id -> dung lượng file âm thanh
 async function renderList() {
-  const list = (await allNotes()).sort((a, b) => b.createdAt - a.createdAt);
+  const [list, keys, files] = await Promise.all([allNotes(), tx("files", "readonly", (s) => s.getAllKeys()), tx("files", "readonly", (s) => s.getAll())]);
+  keys.forEach((k, i) => (sizes[k] = files[i]?.size || 0));
+  list.sort((a, b) => b.createdAt - a.createdAt);
   $("notesBox").hidden = !list.length;
+  const total = list.reduce((t, n) => t + (sizes[n.id] || 0), 0);
+  $("usage").textContent = `${list.length} bản · ${size(total)}`;
   $("notes").replaceChildren(...list.map((n) => {
     const li = document.createElement("li");
     const a = document.createElement("div"); a.className = "n"; a.textContent = n.name;
     const b = document.createElement("div"); b.className = "m";
-    b.textContent = new Date(n.createdAt).toLocaleDateString("vi-VN") + " · " + fmt(n.duration) + (n.status === "done" ? "" : " · chưa xong");
+    b.textContent = [when(n.createdAt), fmt(n.duration), sizes[n.id] ? size(sizes[n.id]) : "", n.status === "done" ? "" : "chưa xong"].filter(Boolean).join(" · ");
     li.append(a, b); li.onclick = () => openNote(n.id); return li;
   }));
+  navigator.storage?.estimate?.().then(({ usage }) => {
+    if (usage) $("appUsage").textContent = `Cả app đang dùng ${size(usage)} trong máy (gồm mô hình chép lời).`;
+  }).catch(() => {});
 }
 
 // ---------- Giữ màn hình sáng ----------
@@ -70,7 +82,7 @@ async function decode(file) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC({ sampleRate: 16000 });
   let ab;
-  try { ab = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej)); }
+  try { ab = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej)?.catch?.(() => {})); }
   finally { ctx.close?.(); }
   const n = ab.length, out = new Float32Array(n), ch = ab.numberOfChannels;
   for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ch; }
@@ -142,15 +154,20 @@ async function start(note, file) {
   newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS });
 }
 
+// Dừng giữa chừng (lỗi / bấm Hủy): nếu đang "Chép lại" thì trả lại bản chữ cũ, không để mất.
+function stopped(n) {
+  if (n.prev) { Object.assign(n, n.prev, { status: "done" }); delete n.prev; } else n.status = "paused";
+}
+
 async function finish() {
-  const n = job.note; n.status = "done"; await saveNote(n);
+  const n = job.note; n.status = "done"; delete n.prev; await saveNote(n);
   job = null; keepAwake(false); stopWorker();
   await renderList(); openNote(n.id); toast(n.segments.length ? "Xong rồi!" : "Không nghe ra chữ nào trong bản này");
 }
 
 async function fail(msg) {
   const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;
-  if (n) { n.status = "paused"; await saveNote(n); }
+  if (n) { stopped(n); await saveNote(n); }
   await renderList(); show("home");
   toast("Lỗi: " + msg.slice(0, 120));
 }
@@ -191,7 +208,7 @@ $("discardBtn").onclick = () => { if (!rec) return; rec.discard = true; rec.mr.s
 
 $("cancelBtn").onclick = async () => {
   const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;
-  if (n) { n.status = "paused"; await saveNote(n); }
+  if (n) { stopped(n); await saveNote(n); }
   await renderList(); show("home");
 };
 
@@ -201,7 +218,7 @@ async function openNote(id) {
   cur = await getNote(id); if (!cur) return show("home");
   sessionStorage.setItem("open", id);
   $("resName").textContent = cur.name;
-  $("resMeta").textContent = `${fmt(cur.duration)} · ${cur.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${cur.model === "base" ? "Chuẩn" : "Nhanh"}`;
+  $("resMeta").textContent = [when(cur.createdAt), fmt(cur.duration), sizes[id] ? size(sizes[id]) : "", cur.lang === "vi" ? "Tiếng Việt" : "Tự động", cur.model === "base" ? "Chuẩn" : "Nhanh"].filter(Boolean).join(" · ");
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   const f = await getFile(id); audioUrl = f ? URL.createObjectURL(f) : ""; $("player").src = audioUrl;
   $("resumeBox").hidden = cur.status === "done";
@@ -215,6 +232,20 @@ async function openNote(id) {
 }
 $("backBtn").onclick = () => { $("player").pause(); renderList(); show("home"); };
 $("resumeBtn").onclick = async () => { const f = await getFile(cur.id); if (f) { cur.status = "running"; start(cur, f); } else toast("Không còn file âm thanh."); };
+$("renameBtn").onclick = async () => {
+  const name = prompt("Tên mới", cur.name)?.trim(); if (!name || name === cur.name) return;
+  cur.name = name; await saveNote(cur); $("resName").textContent = name; renderList(); toast("Đã đổi tên");
+};
+// Chép lại từ đầu, theo ngôn ngữ + chất lượng đang chọn ở màn hình chính.
+$("redoBtn").onclick = async () => {
+  const f = await getFile(cur.id); if (!f) return toast("Không còn file âm thanh.");
+  if (!confirm(`Chép lại từ đầu? (${cfg.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${cfg.model === "base" ? "Chuẩn" : "Nhanh"}) Chữ cũ sẽ bị thay.`)) return;
+  $("player").pause();
+  const { segments, done, total, lang, model, duration } = cur;
+  if (cur.status === "done") cur.prev = { segments, done, total, lang, model, duration };
+  Object.assign(cur, { segments: [], done: 0, total: 0, lang: cfg.lang, model: cfg.model, status: "running" });
+  start(cur, f);
+};
 $("delBtn").onclick = async () => { if (!confirm("Xóa bản này và file âm thanh?")) return; await delNote(cur.id); await renderList(); show("home"); };
 
 // ---------- Xuất ----------
