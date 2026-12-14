@@ -1,0 +1,213 @@
+const $ = (id) => document.getElementById(id);
+const views = ["home", "rec", "work", "result"];
+const show = (v) => views.forEach((x) => ($(x).hidden = x !== v));
+const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
+const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+const mb = (b) => Math.round(b / 1048576) + " MB";
+
+// ---------- Cài đặt ----------
+const cfg = { lang: "auto", model: "base", ...JSON.parse(localStorage.getItem("cfg") || "{}") };
+function renderCfg() {
+  document.querySelectorAll(".seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.classList.toggle("on", cfg[g.dataset.key] === b.dataset.v)));
+  const cached = localStorage.getItem("cached:" + cfg.model);
+  $("modelNote").textContent = cached
+    ? "Mô hình đã tải, dùng được cả khi không có mạng."
+    : cfg.model === "base"
+    ? "Lần đầu cần mạng để tải mô hình (~100–150 MB). Sau đó dùng offline."
+    : "Lần đầu cần mạng để tải mô hình (~40–70 MB). Sau đó dùng offline.";
+}
+document.querySelectorAll(".seg").forEach((g) => g.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  cfg[g.dataset.key] = b.dataset.v; localStorage.setItem("cfg", JSON.stringify(cfg)); renderCfg();
+}));
+
+// ---------- Lưu trữ (IndexedDB): bản ghi + file âm thanh ----------
+const db = new Promise((res, rej) => {
+  const r = indexedDB.open("voicenotes", 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore("notes", { keyPath: "id" }); r.result.createObjectStore("files"); };
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const tx = async (store, mode, fn) => { const d = await db; return new Promise((res, rej) => { const t = d.transaction(store, mode); const q = fn(t.objectStore(store)); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); }); };
+const saveNote = (n) => tx("notes", "readwrite", (s) => s.put(n));
+const allNotes = () => tx("notes", "readonly", (s) => s.getAll());
+const getNote = (id) => tx("notes", "readonly", (s) => s.get(id));
+const saveFile = (id, f) => tx("files", "readwrite", (s) => s.put(f, id));
+const getFile = (id) => tx("files", "readonly", (s) => s.get(id));
+async function delNote(id) { await tx("notes", "readwrite", (s) => s.delete(id)); await tx("files", "readwrite", (s) => s.delete(id)); }
+
+// ---------- Danh sách ----------
+async function renderList() {
+  const list = (await allNotes()).sort((a, b) => b.createdAt - a.createdAt);
+  $("notesBox").hidden = !list.length;
+  $("notes").replaceChildren(...list.map((n) => {
+    const li = document.createElement("li");
+    const a = document.createElement("div"); a.className = "n"; a.textContent = n.name;
+    const b = document.createElement("div"); b.className = "m";
+    b.textContent = new Date(n.createdAt).toLocaleDateString("vi-VN") + " · " + fmt(n.duration) + (n.status === "done" ? "" : " · chưa xong");
+    li.append(a, b); li.onclick = () => openNote(n.id); return li;
+  }));
+}
+
+// ---------- Giữ màn hình sáng ----------
+let lock = null;
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator) lock = await navigator.wakeLock.request("screen");
+    else if (lock) { await lock.release(); lock = null; }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (job || rec)) keepAwake(true); });
+
+// ---------- Giải mã âm thanh: mono 16 kHz ----------
+async function decode(file) {
+  const buf = await file.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ sampleRate: 16000 });
+  let ab;
+  try { ab = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej)); }
+  finally { ctx.close?.(); }
+  const n = ab.length, out = new Float32Array(n), ch = ab.numberOfChannels;
+  for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ch; }
+  if (ab.sampleRate !== 16000) throw new Error("Không đổi được sang 16 kHz");
+  return out;
+}
+
+// ---------- Worker + công việc ----------
+let worker = null, job = null;
+function newWorker() {
+  worker?.terminate();
+  worker = new Worker("worker.js", { type: "module" });
+  worker.onmessage = onMsg;
+  worker.onerror = (e) => fail(e.message || "Worker lỗi (có thể do thiếu mạng lần đầu).");
+}
+const setProgress = (p, stage, pct) => {
+  if (stage) $("stage").textContent = stage;
+  $("barFill").style.width = Math.round(p * 100) + "%";
+  $("pct").textContent = pct ?? "";
+};
+
+function onMsg({ data: m }) {
+  if (!job) return;
+  if (m.type === "download") setProgress(m.loaded / m.total, "Đang tải mô hình (chỉ lần đầu)…", mb(m.loaded) + " / " + mb(m.total));
+  else if (m.type === "ready") {
+    localStorage.setItem("cached:" + job.note.model, "1");
+    job.ready = true; setProgress(0, "Đang chép lời…", "");
+    worker.postMessage({ type: "transcribe", audio: job.audio, language: job.note.lang, start: job.note.done }, [job.audio.buffer]);
+    job.audio = null;
+  } else if (m.type === "plan") job.note.total = m.total;
+  else if (m.type === "chunk") onChunk(m);
+  else if (m.type === "done") finish();
+  else if (m.type === "error") fail(m.message);
+}
+
+async function onChunk(m) {
+  const n = job.note;
+  n.segments.push(...m.segs); n.done = m.i + 1; n.total = m.total;
+  await saveNote(n); // lưu từng đoạn, mất điện/đóng app vẫn còn
+  setProgress(n.done / n.total, "Đang chép lời…", `${fmt(m.endSec)} / ${fmt(n.duration)}`);
+  const last = m.segs.slice(-2).map((s) => s.t).join(" ");
+  if (last) $("live").textContent = "…" + last;
+}
+
+async function start(note, file) {
+  show("work"); $("workName").textContent = note.name; $("live").textContent = "";
+  setProgress(0, "Đang đọc file âm thanh…", ""); keepAwake(true);
+  job = { note, ready: false, audio: null };
+  try {
+    job.audio = await decode(file);
+  } catch (e) { return fail("Không đọc được file này. Thử file mp3, m4a hoặc wav khác."); }
+  note.duration = job.audio.length / 16000; note.status = "running";
+  await saveNote(note);
+  setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
+  newWorker(); worker.postMessage({ type: "load", model: note.model });
+}
+
+async function finish() {
+  const n = job.note; n.status = "done"; await saveNote(n);
+  job = null; keepAwake(false); worker.terminate(); worker = null;
+  await renderList(); openNote(n.id); toast("Xong rồi!");
+}
+
+async function fail(msg) {
+  const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;
+  if (n) { n.status = "paused"; await saveNote(n); }
+  await renderList(); show("home");
+  toast("Lỗi: " + msg.slice(0, 120));
+}
+
+async function addFile(f) {
+  const note = { id: Date.now().toString(36), name: f.name.replace(/\.[^.]+$/, ""), createdAt: Date.now(), duration: 0, lang: cfg.lang, model: cfg.model, segments: [], done: 0, total: 0, status: "running" };
+  await saveFile(note.id, f); await saveNote(note); start(note, f);
+}
+$("file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addFile(f); });
+
+// ---------- Thu âm ----------
+let rec = null;
+function stopTracks() { rec?.stream.getTracks().forEach((t) => t.stop()); clearInterval(rec?.tick); }
+$("recBtn").onclick = async () => {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Máy không hỗ trợ thu âm");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { return toast("Cần cho phép dùng micro (Cài đặt → Safari → Micro)"); }
+  const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  rec = { mr, stream, parts: [], t0: Date.now(), discard: false };
+  mr.ondataavailable = (e) => e.data.size && rec.parts.push(e.data);
+  mr.onstop = () => {
+    const r = rec; stopTracks(); rec = null;
+    if (r.discard || !r.parts.length) return;
+    const type = mr.mimeType || mime || "audio/mp4", ext = type.includes("webm") ? "webm" : "m4a";
+    const d = new Date(), p = (x) => String(x).padStart(2, "0");
+    addFile(new File(r.parts, `Thu âm ${p(d.getDate())}-${p(d.getMonth() + 1)} ${p(d.getHours())}.${p(d.getMinutes())}.${ext}`, { type }));
+  };
+  mr.start(1000); // gom dữ liệu mỗi giây, lỡ bị ngắt vẫn còn phần đã thu
+  keepAwake(true); show("rec"); $("timer").textContent = "0:00";
+  rec.tick = setInterval(() => ($("timer").textContent = fmt((Date.now() - rec.t0) / 1000)), 500);
+};
+$("stopBtn").onclick = () => rec?.mr.state !== "inactive" && rec.mr.stop();
+$("discardBtn").onclick = () => { if (!rec) return; rec.discard = true; rec.mr.stop(); show("home"); };
+
+$("cancelBtn").onclick = async () => {
+  const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;
+  if (n) { n.status = "paused"; await saveNote(n); }
+  await renderList(); show("home");
+};
+
+// ---------- Màn hình kết quả ----------
+let cur = null, audioUrl = null;
+async function openNote(id) {
+  cur = await getNote(id); if (!cur) return show("home");
+  $("resName").textContent = cur.name;
+  $("resMeta").textContent = `${fmt(cur.duration)} · ${cur.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${cur.model === "base" ? "Chuẩn" : "Nhanh"}`;
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  const f = await getFile(id); audioUrl = f ? URL.createObjectURL(f) : ""; $("player").src = audioUrl;
+  $("resumeBox").hidden = cur.status === "done";
+  $("segs").replaceChildren(...cur.segments.map((s) => {
+    const r = document.createElement("div"); r.className = "seg-row";
+    const t = document.createElement("div"); t.className = "t"; t.textContent = fmt(s.s); t.onclick = () => { $("player").currentTime = s.s; $("player").play(); };
+    const x = document.createElement("div"); x.className = "x"; x.textContent = s.t;
+    r.append(t, x); return r;
+  }));
+  show("result"); window.scrollTo(0, 0);
+}
+$("backBtn").onclick = () => { $("player").pause(); renderList(); show("home"); };
+$("resumeBtn").onclick = async () => { const f = await getFile(cur.id); if (f) { cur.status = "running"; start(cur, f); } else toast("Không còn file âm thanh."); };
+$("delBtn").onclick = async () => { if (!confirm("Xóa bản này và file âm thanh?")) return; await delNote(cur.id); await renderList(); show("home"); };
+
+// ---------- Xuất ----------
+const plain = () => cur.segments.map((s) => s.t).join("\n");
+const ts = (x) => { const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), s = Math.floor(x % 60), ms = Math.round((x % 1) * 1000); const p = (v, l = 2) => String(v).padStart(l, "0"); return `${p(h)}:${p(m)}:${p(s)},${p(ms, 3)}`; };
+const srt = () => cur.segments.map((s, i) => `${i + 1}\n${ts(s.s)} --> ${ts(Math.max(s.e, s.s + 0.5))}\n${s.t}\n`).join("\n");
+async function out(name, text, type) {
+  const file = new File([text], name, { type });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$("copyBtn").onclick = async () => { try { await navigator.clipboard.writeText(plain()); toast("Đã sao chép"); } catch { toast("Không sao chép được"); } };
+$("shareBtn").onclick = async () => { try { await navigator.share({ title: cur.name, text: plain() }); } catch (e) { if (e.name !== "AbortError") toast("Máy không hỗ trợ chia sẻ"); } };
+$("txtBtn").onclick = () => out(cur.name + ".txt", plain(), "text/plain");
+$("srtBtn").onclick = () => out(cur.name + ".srt", srt(), "application/x-subrip");
+
+// ---------- Khởi động ----------
+renderCfg(); renderList(); show("home");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

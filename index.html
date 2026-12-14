@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VoiceNotes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<title>VoiceNotes</title>
+</head>
+<body>
+<main id="app">
+
+  <!-- MÀN HÌNH CHÍNH -->
+  <section id="home" class="view">
+    <header>
+      <h1>VoiceNotes</h1>
+      <p class="sub">Chuyển giọng nói thành chữ ngay trên iPhone. Âm thanh không rời khỏi máy.</p>
+    </header>
+
+    <label class="big" id="pickBtn">
+      <input id="file" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac,.caf,.mp4" hidden>
+      <span class="big-ico">🎙️</span>
+      <span>Chọn file</span>
+    </label>
+
+    <button class="rec-btn" id="recBtn"><span class="dot"></span>Thu âm</button>
+
+    <div class="opts">
+      <div class="opt">
+        <div class="opt-label">Ngôn ngữ</div>
+        <div class="seg" data-key="lang">
+          <button data-v="auto">Tự động</button>
+          <button data-v="vi">Tiếng Việt</button>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="opt-label">Chất lượng</div>
+        <div class="seg" data-key="model">
+          <button data-v="tiny">Nhanh</button>
+          <button data-v="base">Chuẩn</button>
+        </div>
+      </div>
+      <p id="modelNote" class="hint"></p>
+    </div>
+
+    <div id="notesBox" hidden>
+      <h2>Bản đã chép</h2>
+      <ul id="notes"></ul>
+    </div>
+  </section>
+
+  <!-- ĐANG THU -->
+  <section id="rec" class="view" hidden>
+    <div class="rec-live"><span class="dot live-dot"></span>Đang thu âm</div>
+    <div class="timer" id="timer">0:00</div>
+    <button class="stop" id="stopBtn">Dừng và chép lời</button>
+    <p class="warn">Giữ màn hình sáng và để app ở phía trước. Khóa màn hình hoặc chuyển app khác sẽ làm iPhone ngừng thu.</p>
+    <button class="ghost" id="discardBtn">Bỏ bản thu</button>
+  </section>
+
+  <!-- ĐANG LÀM -->
+  <section id="work" class="view" hidden>
+    <h2 id="workName">…</h2>
+    <div class="stage" id="stage">Đang chuẩn bị…</div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div class="pct" id="pct"></div>
+    <p class="warn">Giữ màn hình sáng và để app ở phía trước. Nếu chuyển app khác, iPhone có thể tạm dừng việc chép.</p>
+    <div id="live" class="live"></div>
+    <button class="ghost" id="cancelBtn">Hủy</button>
+  </section>
+
+  <!-- KẾT QUẢ -->
+  <section id="result" class="view" hidden>
+    <div class="topbar">
+      <button class="back" id="backBtn">‹ Quay lại</button>
+    </div>
+    <h2 id="resName">…</h2>
+    <p class="meta" id="resMeta"></p>
+    <audio id="player" controls preload="metadata"></audio>
+    <div id="resumeBox" class="resume" hidden>
+      <p>Bản này chưa chép xong.</p>
+      <button class="primary" id="resumeBtn">Tiếp tục chép</button>
+    </div>
+    <div id="segs" class="segs"></div>
+    <div class="actions">
+      <button id="copyBtn">Sao chép</button>
+      <button id="shareBtn">Chia sẻ</button>
+      <button id="txtBtn">Lưu .txt</button>
+      <button id="srtBtn">Lưu .srt</button>
+    </div>
+    <button class="danger" id="delBtn">Xóa bản này</button>
+  </section>
+
+</main>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
