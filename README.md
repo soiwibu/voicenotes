@@ -1,1 +1,31 @@
-# VoiceNotes
+# VoiceNotes – chuyển giọng nói thành chữ trên iPhone
+
+App web thuần HTML/CSS/JS. Whisper (transformers.js) chạy ngay trên máy, không server, không API key, âm thanh không rời khỏi iPhone.
+
+## Chạy thử trên máy tính
+```
+python3 -m http.server 8000
+```
+Mở http://localhost:8000 (localhost được coi là an toàn nên service worker chạy được).
+
+## Cài lên iPhone
+iPhone không vào được `localhost` của máy tính, và app cần **https** (service worker, WebGPU, giữ màn hình sáng đều đòi https). Cách dễ nhất, miễn phí:
+1. Đưa cả thư mục này lên một repo GitHub, bật **GitHub Pages** (Settings → Pages → Deploy from branch → main / root).
+2. Trên iPhone, mở link `https://<tên>.github.io/<repo>/` bằng **Safari**.
+3. Bấm nút Chia sẻ → **Thêm vào Màn hình chính**.
+4. Mở app từ icon, **bật mạng lần đầu**, chọn một file ngắn để app tải mô hình (~100–150 MB). Từ lần sau chạy offline.
+
+(Trên GitHub Pages chỉ có code app, file âm thanh và chữ của ông không bao giờ được gửi đi đâu.)
+
+## Cách dùng
+- Bấm **Chọn file** → chọn mp3/m4a/wav (từ app Tệp, Voice Memos đã lưu vào Tệp…).
+- **Tự động** = Whisper tự đoán ngôn ngữ. **Tiếng Việt** = ép tiếng Việt (nên chọn nếu file toàn tiếng Việt xen vài từ Anh).
+- **Nhanh** = whisper-tiny, **Chuẩn** = whisper-base (chính xác hơn, chậm hơn).
+- Giữ màn hình sáng, để app ở phía trước tới khi xong. Chép được lưu theo từng đoạn 30 giây; nếu bị ngắt, mở bản đó và bấm **Tiếp tục chép**.
+- Kết quả: bấm giờ để nghe lại đoạn đó, **Sao chép**, **Chia sẻ**, **Lưu .txt / .srt**.
+
+## Kỹ thuật
+- `worker.js`: Whisper trong Web Worker; WebGPU nếu có, không thì WASM (q8). Cắt đoạn ~30s ở chỗ im lặng.
+- `app.js`: giải mã âm thanh về mono 16 kHz (Web Audio), lưu bản ghi + file vào IndexedDB, Wake Lock.
+- `sw.js`: cache app + thư viện (jsDelivr) để offline. Mô hình do transformers.js tự cache.
+- Thư viện nạp từ jsDelivr (`@huggingface/transformers@3.8.1`), mô hình từ Hugging Face `onnx-community/whisper-{tiny,base}`.
