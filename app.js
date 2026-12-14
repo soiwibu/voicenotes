@@ -134,6 +134,9 @@ async function start(note, file) {
     job.audio = await decode(file);
   } catch (e) { return fail("Không đọc được file này. Thử file mp3, m4a hoặc wav khác."); }
   note.duration = job.audio.length / 16000; note.status = "running";
+  // Bản thu mà giải mã ra ngắn hơn hẳn thời gian đã thu = iPhone đọc thiếu, chép tiếp sẽ ra chữ trống.
+  if (note.recSec > 3 && note.duration < note.recSec * 0.6)
+    return fail(`iPhone chỉ đọc được ${fmt(note.duration)} trên ${fmt(note.recSec)} đã thu. File gốc vẫn còn, nghe lại được.`);
   await saveNote(note);
   setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
   newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS });
@@ -142,7 +145,7 @@ async function start(note, file) {
 async function finish() {
   const n = job.note; n.status = "done"; await saveNote(n);
   job = null; keepAwake(false); stopWorker();
-  await renderList(); openNote(n.id); toast("Xong rồi!");
+  await renderList(); openNote(n.id); toast(n.segments.length ? "Xong rồi!" : "Không nghe ra chữ nào trong bản này");
 }
 
 async function fail(msg) {
@@ -152,8 +155,8 @@ async function fail(msg) {
   toast("Lỗi: " + msg.slice(0, 120));
 }
 
-async function addFile(f) {
-  const note = { id: Date.now().toString(36), name: f.name.replace(/\.[^.]+$/, ""), createdAt: Date.now(), duration: 0, lang: cfg.lang, model: cfg.model, segments: [], done: 0, total: 0, status: "running" };
+async function addFile(f, recSec = 0) {
+  const note = { id: Date.now().toString(36), name: f.name.replace(/\.[^.]+$/, ""), createdAt: Date.now(), duration: 0, recSec, lang: cfg.lang, model: cfg.model, segments: [], done: 0, total: 0, status: "running" };
   await saveFile(note.id, f); await saveNote(note); start(note, f);
 }
 $("file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addFile(f); });
@@ -175,9 +178,11 @@ $("recBtn").onclick = async () => {
     if (r.discard || !r.parts.length) return;
     const type = mr.mimeType || mime || "audio/mp4", ext = type.includes("webm") ? "webm" : "m4a";
     const d = new Date(), p = (x) => String(x).padStart(2, "0");
-    addFile(new File(r.parts, `Thu âm ${p(d.getDate())}-${p(d.getMonth() + 1)} ${p(d.getHours())}.${p(d.getMinutes())}.${ext}`, { type }));
+    addFile(new File(r.parts, `Thu âm ${p(d.getDate())}-${p(d.getMonth() + 1)} ${p(d.getHours())}.${p(d.getMinutes())}.${ext}`, { type }), (Date.now() - r.t0) / 1000);
   };
-  mr.start(1000); // gom dữ liệu mỗi giây, lỡ bị ngắt vẫn còn phần đã thu
+  // Không chia nhỏ (timeslice): trên iPhone, chia mỗi giây tạo ra file MP4 từng mảnh, ghép lại
+  // thì Safari chỉ giải mã được một phần -> chép lời ra trống. Thu một lèo, bấm Dừng ra một file hoàn chỉnh.
+  mr.start();
   keepAwake(true); show("rec"); $("timer").textContent = "0:00";
   rec.tick = setInterval(() => ($("timer").textContent = fmt((Date.now() - rec.t0) / 1000)), 500);
 };
@@ -221,10 +226,12 @@ async function out(name, text, type) {
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; } }
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-$("copyBtn").onclick = async () => { try { await navigator.clipboard.writeText(plain()); toast("Đã sao chép"); } catch { toast("Không sao chép được"); } };
-$("shareBtn").onclick = async () => { try { await navigator.share({ title: cur.name, text: plain() }); } catch (e) { if (e.name !== "AbortError") toast("Máy không hỗ trợ chia sẻ"); } };
-$("txtBtn").onclick = () => out(cur.name + ".txt", plain(), "text/plain");
-$("srtBtn").onclick = () => out(cur.name + ".srt", srt(), "application/x-subrip");
+// Bản chưa có chữ thì báo luôn, khỏi xuất ra file trống.
+const hasText = () => (plain().trim() ? true : (toast("Bản này chưa có chữ nào"), false));
+$("copyBtn").onclick = async () => { if (!hasText()) return; try { await navigator.clipboard.writeText(plain()); toast("Đã sao chép"); } catch { toast("Không sao chép được"); } };
+$("shareBtn").onclick = async () => { if (!hasText()) return; try { await navigator.share({ title: cur.name, text: plain() }); } catch (e) { if (e.name !== "AbortError") toast("Máy không hỗ trợ chia sẻ"); } };
+$("txtBtn").onclick = () => hasText() && out(cur.name + ".txt", plain(), "text/plain");
+$("srtBtn").onclick = () => hasText() && out(cur.name + ".srt", srt(), "application/x-subrip");
 
 // ---------- Khởi động ----------
 renderCfg(); renderList();
