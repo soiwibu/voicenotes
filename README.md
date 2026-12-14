@@ -18,7 +18,7 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 (Trên GitHub Pages chỉ có code app, file âm thanh và chữ của ông không bao giờ được gửi đi đâu.)
 
 ## Cách dùng
-- Bấm **Chọn file** → chọn mp3/m4a/wav (từ app Tệp, Voice Memos đã lưu vào Tệp…).
+- Bấm **Thu âm** để thu trực tiếp (cho phép micro lần đầu; giữ màn hình sáng, khóa màn hình sẽ ngừng thu), bấm **Dừng và chép lời** khi xong. Hoặc bấm **Chọn file** → chọn mp3/m4a/wav (từ app Tệp, Voice Memos đã lưu vào Tệp…).
 - **Tự động** = Whisper tự đoán ngôn ngữ. **Tiếng Việt** = ép tiếng Việt (nên chọn nếu file toàn tiếng Việt xen vài từ Anh).
 - **Nhanh** = whisper-tiny, **Chuẩn** = whisper-base (chính xác hơn, chậm hơn).
 - Giữ màn hình sáng, để app ở phía trước tới khi xong. Chép được lưu theo từng đoạn 30 giây; nếu bị ngắt, mở bản đó và bấm **Tiếp tục chép**.

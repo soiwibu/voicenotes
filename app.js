@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const views = ["home", "work", "result"];
+const views = ["home", "rec", "work", "result"];
 const show = (v) => views.forEach((x) => ($(x).hidden = x !== v));
 const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
@@ -56,7 +56,7 @@ async function keepAwake(on) {
     else if (lock) { await lock.release(); lock = null; }
   } catch {}
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && job) keepAwake(true); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (job || rec)) keepAwake(true); });
 
 // ---------- Giải mã âm thanh: mono 16 kHz ----------
 async function decode(file) {
@@ -135,11 +135,37 @@ async function fail(msg) {
   toast("Lỗi: " + msg.slice(0, 120));
 }
 
-$("file").addEventListener("change", async (e) => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+async function addFile(f) {
   const note = { id: Date.now().toString(36), name: f.name.replace(/\.[^.]+$/, ""), createdAt: Date.now(), duration: 0, lang: cfg.lang, model: cfg.model, segments: [], done: 0, total: 0, status: "running" };
   await saveFile(note.id, f); await saveNote(note); start(note, f);
-});
+}
+$("file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addFile(f); });
+
+// ---------- Thu âm ----------
+let rec = null;
+function stopTracks() { rec?.stream.getTracks().forEach((t) => t.stop()); clearInterval(rec?.tick); }
+$("recBtn").onclick = async () => {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Máy không hỗ trợ thu âm");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { return toast("Cần cho phép dùng micro (Cài đặt → Safari → Micro)"); }
+  const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  rec = { mr, stream, parts: [], t0: Date.now(), discard: false };
+  mr.ondataavailable = (e) => e.data.size && rec.parts.push(e.data);
+  mr.onstop = () => {
+    const r = rec; stopTracks(); rec = null;
+    if (r.discard || !r.parts.length) return;
+    const type = mr.mimeType || mime || "audio/mp4", ext = type.includes("webm") ? "webm" : "m4a";
+    const d = new Date(), p = (x) => String(x).padStart(2, "0");
+    addFile(new File(r.parts, `Thu âm ${p(d.getDate())}-${p(d.getMonth() + 1)} ${p(d.getHours())}.${p(d.getMinutes())}.${ext}`, { type }));
+  };
+  mr.start(1000); // gom dữ liệu mỗi giây, lỡ bị ngắt vẫn còn phần đã thu
+  keepAwake(true); show("rec"); $("timer").textContent = "0:00";
+  rec.tick = setInterval(() => ($("timer").textContent = fmt((Date.now() - rec.t0) / 1000)), 500);
+};
+$("stopBtn").onclick = () => rec?.mr.state !== "inactive" && rec.mr.stop();
+$("discardBtn").onclick = () => { if (!rec) return; rec.discard = true; rec.mr.stop(); show("home"); };
 
 $("cancelBtn").onclick = async () => {
   const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;

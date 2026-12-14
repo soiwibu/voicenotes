@@ -30,6 +30,8 @@
       <span>Chọn file</span>
     </label>
 
+    <button class="rec-btn" id="recBtn"><span class="dot"></span>Thu âm</button>
+
     <div class="opts">
       <div class="opt">
         <div class="opt-label">Ngôn ngữ</div>
@@ -52,6 +54,15 @@
       <h2>Bản đã chép</h2>
       <ul id="notes"></ul>
     </div>
+  </section>
+
+  <!-- ĐANG THU -->
+  <section id="rec" class="view" hidden>
+    <div class="rec-live"><span class="dot live-dot"></span>Đang thu âm</div>
+    <div class="timer" id="timer">0:00</div>
+    <button class="stop" id="stopBtn">Dừng và chép lời</button>
+    <p class="warn">Giữ màn hình sáng và để app ở phía trước. Khóa màn hình hoặc chuyển app khác sẽ làm iPhone ngừng thu.</p>
+    <button class="ghost" id="discardBtn">Bỏ bản thu</button>
   </section>
 
   <!-- ĐANG LÀM -->
