@@ -23,6 +23,7 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 - **Nhanh** = whisper-tiny, **Chuẩn** = whisper-base (chính xác hơn, chậm hơn).
 - Giữ màn hình sáng, để app ở phía trước tới khi xong. Chép được lưu theo từng đoạn 30 giây; nếu bị ngắt, mở bản đó và bấm **Tiếp tục chép**.
 - Kết quả: bấm giờ để nghe lại đoạn đó, **Sao chép**, **Chia sẻ**, **Lưu .txt / .srt**.
+- **Bản ghi trong máy** (màn hình chính): danh sách bản ghi kèm ngày giờ, thời lượng, dung lượng; tổng dung lượng app đang dùng. Mở một bản để nghe lại, xem chữ, **Đổi tên**, **Chép lại** (theo ngôn ngữ/chất lượng đang chọn; lỗi giữa chừng thì giữ bản chữ cũ), **Xóa**. Tất cả lưu trong IndexedDB của iPhone.
 
 ## Kỹ thuật
 - `worker.js`: Whisper trong Web Worker; WebGPU nếu có (máy tính, Android), không thì WASM (q8). iPhone/iPad luôn dùng WASM cho nhẹ RAM. Tiến độ tải chỉ báo ~4 lần/giây để giao diện không giật. Cắt đoạn ~30s ở chỗ im lặng.
