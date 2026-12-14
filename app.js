@@ -1,6 +1,12 @@
 const $ = (id) => document.getElementById(id);
 const views = ["home", "rec", "work", "result"];
-const show = (v) => views.forEach((x) => ($(x).hidden = x !== v));
+// Nhớ bản đang xem: nếu iPhone thiếu RAM tự tải lại trang thì mở lại đúng bản đó, không bị văng về đầu.
+let updatePending = false; // có bản mới nhưng đang thu/chép: chờ xong rồi mới tải lại
+const show = (v) => {
+  views.forEach((x) => ($(x).hidden = x !== v));
+  if (v !== "result") sessionStorage.removeItem("open");
+  if (updatePending && (v === "home" || v === "result")) location.reload();
+};
 const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 const mb = (b) => Math.round(b / 1048576) + " MB";
@@ -74,21 +80,32 @@ async function decode(file) {
 
 // ---------- Worker + công việc ----------
 let worker = null, job = null;
+// Chép xong: xin worker trả bộ nhớ mô hình (RAM + GPU) rồi mới đóng hẳn. Đóng ngang thì bộ nhớ
+// có thể còn treo một lúc; iPhone đầy RAM là Safari tự tải lại trang (lúc bấm Chia sẻ / Sao chép).
+function stopWorker() {
+  const w = worker; worker = null; if (!w) return;
+  w.onmessage = w.onerror = () => w.terminate();
+  w.postMessage({ type: "dispose" });
+  setTimeout(() => w.terminate(), 5000);
+}
 function newWorker() {
   worker?.terminate();
   worker = new Worker("worker.js", { type: "module" });
   worker.onmessage = onMsg;
   worker.onerror = (e) => fail(e.message || "Worker lỗi (có thể do thiếu mạng lần đầu).");
 }
+// Chỉ đụng vào giao diện khi có gì thay đổi; thanh tiến độ dùng transform (không bắt trình duyệt tính lại bố cục).
+const setText = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
 const setProgress = (p, stage, pct) => {
-  if (stage) $("stage").textContent = stage;
-  $("barFill").style.width = Math.round(p * 100) + "%";
-  $("pct").textContent = pct ?? "";
+  if (stage) setText("stage", stage);
+  $("barFill").style.transform = `scaleX(${Math.min(1, Math.max(0, p)).toFixed(3)})`;
+  setText("pct", pct ?? "");
 };
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 function onMsg({ data: m }) {
   if (!job) return;
-  if (m.type === "download") setProgress(m.loaded / m.total, "Đang tải mô hình (chỉ lần đầu)…", mb(m.loaded) + " / " + mb(m.total));
+  if (m.type === "download") setProgress(m.p ?? m.loaded / m.total, "Đang tải mô hình (chỉ lần đầu)…", mb(m.loaded) + " / " + mb(m.total));
   else if (m.type === "ready") {
     localStorage.setItem("cached:" + job.note.model, "1");
     job.ready = true; setProgress(0, "Đang chép lời…", "");
@@ -119,12 +136,12 @@ async function start(note, file) {
   note.duration = job.audio.length / 16000; note.status = "running";
   await saveNote(note);
   setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
-  newWorker(); worker.postMessage({ type: "load", model: note.model });
+  newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS });
 }
 
 async function finish() {
   const n = job.note; n.status = "done"; await saveNote(n);
-  job = null; keepAwake(false); worker.terminate(); worker = null;
+  job = null; keepAwake(false); stopWorker();
   await renderList(); openNote(n.id); toast("Xong rồi!");
 }
 
@@ -177,6 +194,7 @@ $("cancelBtn").onclick = async () => {
 let cur = null, audioUrl = null;
 async function openNote(id) {
   cur = await getNote(id); if (!cur) return show("home");
+  sessionStorage.setItem("open", id);
   $("resName").textContent = cur.name;
   $("resMeta").textContent = `${fmt(cur.duration)} · ${cur.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${cur.model === "base" ? "Chuẩn" : "Nhanh"}`;
   if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -209,5 +227,31 @@ $("txtBtn").onclick = () => out(cur.name + ".txt", plain(), "text/plain");
 $("srtBtn").onclick = () => out(cur.name + ".srt", srt(), "application/x-subrip");
 
 // ---------- Khởi động ----------
-renderCfg(); renderList(); show("home");
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+renderCfg(); renderList();
+const reopen = sessionStorage.getItem("open");
+if (reopen) openNote(reopen); else show("home");
+// ---------- Tự cập nhật ----------
+// Mỗi lần mở app (hoặc quay lại app) đều hỏi có bản mới không. Có thì tự tải lại trang,
+// trừ lúc đang thu âm / đang chép lời: khi đó đợi xong việc rồi mới tải lại.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  let hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadSW) return (hadSW = true); // lần cài đầu tiên, không cần tải lại
+    if (rec || job) { updatePending = true; toast("Có bản mới, sẽ cập nhật khi xong việc"); }
+    else location.reload();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+  });
+}
+$("updBtn").onclick = async () => {
+  toast("Đang kiểm tra cập nhật…");
+  try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+  sessionStorage.setItem("checked", "1"); location.reload(); // tải lại = lấy code mới nhất trên mạng
+};
+navigator.serviceWorker?.ready.then(() => caches.keys()).then((ks) => {
+  const v = ks.find((k) => k.startsWith("voicenotes-"));
+  if (v) $("ver").textContent = "Phiên bản " + v.replace("voicenotes-", "");
+  if (sessionStorage.getItem("checked")) { sessionStorage.removeItem("checked"); toast("Đang dùng bản mới nhất" + (v ? " (" + v.replace("voicenotes-", "") + ")" : "")); }
+}).catch(() => {});

@@ -14,16 +14,22 @@ async function hasWebGPU() {
   try { return !!(self.navigator.gpu && (await self.navigator.gpu.requestAdapter())); } catch { return false; }
 }
 
-async function load(model) {
+async function load(model, ios) {
   const key = model;
   if (asr && loaded === key) return post({ type: "ready", device });
-  const files = {};
+  // Thư viện báo tiến độ cho từng mẩu nhỏ tải về (hàng nghìn lần). Gửi hết sang giao diện
+  // làm luồng chính bận liên tục -> giật. Chỉ gửi tối đa ~4 lần/giây, và không cho thanh tụt lùi.
+  let files = {}, lastPost = 0, best = 0;
   const progress_callback = (p) => {
     if (p.status === "progress" && p.total) {
       files[p.file] = [p.loaded, p.total];
+      const now = Date.now();
+      if (now - lastPost < 250 && p.loaded < p.total) return;
+      lastPost = now;
       let l = 0, t = 0;
       for (const [a, b] of Object.values(files)) { l += a; t += b; }
-      post({ type: "download", loaded: l, total: t });
+      best = Math.max(best, l / t);
+      post({ type: "download", loaded: l, total: t, p: best });
     }
   };
   const tryDevice = async (dev) => {
@@ -32,9 +38,11 @@ async function load(model) {
       : { device: "wasm", dtype: "q8" };
     return pipeline("automatic-speech-recognition", MODELS[model], { ...opts, progress_callback });
   };
-  if (await hasWebGPU()) {
+  // iPhone/iPad: bỏ WebGPU. Bản WebGPU phải tải bộ mã hóa fp32 to hơn nhiều và tốn RAM;
+  // nếu lỗi giữa chừng thì còn tải thêm bản WASM nữa -> dễ đầy bộ nhớ, Safari văng app.
+  if (!ios && (await hasWebGPU())) {
     try { asr = await tryDevice("webgpu"); device = "webgpu"; }
-    catch (e) { console.warn("WebGPU lỗi, chuyển sang WASM", e); asr = null; }
+    catch (e) { console.warn("WebGPU lỗi, chuyển sang WASM", e); asr = null; files = {}; best = 0; }
   }
   if (!asr) { asr = await tryDevice("wasm"); device = "wasm"; }
   loaded = key;
@@ -85,8 +93,9 @@ async function transcribe({ audio, language, start }) {
 
 self.onmessage = async ({ data }) => {
   try {
-    if (data.type === "load") await load(data.model);
+    if (data.type === "load") await load(data.model, data.ios);
     else if (data.type === "transcribe") await transcribe(data);
+    else if (data.type === "dispose") { await asr?.dispose(); asr = null; loaded = ""; post({ type: "disposed" }); }
   } catch (err) {
     post({ type: "error", message: String(err?.message || err) });
   }

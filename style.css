@@ -21,7 +21,7 @@ button:active,.big:active{transform:scale(.98)}
 #notes .m{color:var(--mute);font-size:14px}
 .stage{font-size:18px;font-weight:600;margin:6px 0 12px}
 .bar{height:14px;background:var(--line);border-radius:99px;overflow:hidden}
-#barFill{height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .3s}
+#barFill{height:100%;width:100%;background:var(--acc);transform:scaleX(0);transform-origin:0 50%;transition:transform .3s}
 .pct{text-align:right;color:var(--mute);font-size:14px;margin-top:6px;min-height:20px}
 .warn{background:#fef3c7;color:#78350f;border-radius:12px;padding:10px 12px;font-size:15px}
 .live{margin:14px 0;color:var(--mute);font-size:15px;max-height:30vh;overflow:hidden}
@@ -46,3 +46,4 @@ button:active,.big:active{transform:scale(.98)}
 @keyframes pulse{50%{opacity:.25}}
 .timer{text-align:center;font-size:64px;font-weight:700;font-variant-numeric:tabular-nums;margin:20px 0 30px}
 .stop{width:100%;height:76px;font-size:22px;font-weight:700;background:var(--danger);color:#fff;border-radius:22px;margin-bottom:20px}
+.upd{margin-top:24px}.ver{text-align:center;margin-top:6px;font-size:13px}

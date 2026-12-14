@@ -25,7 +25,8 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 - Kết quả: bấm giờ để nghe lại đoạn đó, **Sao chép**, **Chia sẻ**, **Lưu .txt / .srt**.
 
 ## Kỹ thuật
-- `worker.js`: Whisper trong Web Worker; WebGPU nếu có, không thì WASM (q8). Cắt đoạn ~30s ở chỗ im lặng.
+- `worker.js`: Whisper trong Web Worker; WebGPU nếu có (máy tính, Android), không thì WASM (q8). iPhone/iPad luôn dùng WASM cho nhẹ RAM. Tiến độ tải chỉ báo ~4 lần/giây để giao diện không giật. Cắt đoạn ~30s ở chỗ im lặng.
 - `app.js`: giải mã âm thanh về mono 16 kHz (Web Audio), lưu bản ghi + file vào IndexedDB, Wake Lock.
-- `sw.js`: cache app + thư viện (jsDelivr) để offline. Mô hình do transformers.js tự cache.
+- `sw.js`: code app lấy bản mới trên mạng trước (tự cập nhật), mất mạng thì dùng bản đã lưu; thư viện (jsDelivr) lưu cố định để offline. Mô hình do transformers.js tự cache.
+- **Phát hành bản mới:** đổi số `V` trong `sw.js` (vd. `voicenotes-v2` → `voicenotes-v3`). App trên iPhone tự nhận và tự tải lại; nút **Kiểm tra cập nhật** ở màn hình chính để kiểm tra ngay.
 - Thư viện nạp từ jsDelivr (`@huggingface/transformers@3.8.1`), mô hình từ Hugging Face `onnx-community/whisper-{tiny,base}`.
