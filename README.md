@@ -31,3 +31,8 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 - `sw.js`: code app lấy bản mới trên mạng trước (tự cập nhật), mất mạng thì dùng bản đã lưu; thư viện (jsDelivr) lưu cố định để offline. Mô hình do transformers.js tự cache.
 - **Phát hành bản mới:** đổi số `V` trong `sw.js` (vd. `voicenotes-v2` → `voicenotes-v3`). App trên iPhone tự nhận và tự tải lại; nút **Kiểm tra cập nhật** ở màn hình chính để kiểm tra ngay.
 - Thư viện nạp từ jsDelivr (`@huggingface/transformers@3.8.1`), mô hình từ Hugging Face `onnx-community/whisper-{tiny,base}`.
+
+## Android (APK)
+Thư mục `android/` là app Android nhỏ bọc web app này: mở https://soiwibu.github.io/voicenotes/ trong WebView, nên luôn chạy bản web mới nhất, không cần cài lại. Phần Android chỉ lo quyền micro, chọn file, Chia sẻ, Sao chép và giữ màn hình sáng.
+- Tải: https://github.com/soiwibu/voicenotes/releases/download/android/VoiceNotes.apk
+- GitHub Actions (`.github/workflows/android.yml`) tự build lại APK khi `android/` đổi. Key ký cố định (`android/debug.keystore`) nên bản mới cài đè được, không mất dữ liệu.
