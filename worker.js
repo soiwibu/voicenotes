@@ -95,6 +95,7 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.type === "load") await load(data.model, data.ios);
     else if (data.type === "transcribe") await transcribe(data);
+    else if (data.type === "dispose") { await asr?.dispose(); asr = null; loaded = ""; post({ type: "disposed" }); }
   } catch (err) {
     post({ type: "error", message: String(err?.message || err) });
   }

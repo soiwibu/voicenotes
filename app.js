@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const views = ["home", "rec", "work", "result"];
-const show = (v) => views.forEach((x) => ($(x).hidden = x !== v));
+// Nhớ bản đang xem: nếu iPhone thiếu RAM tự tải lại trang thì mở lại đúng bản đó, không bị văng về đầu.
+const show = (v) => { views.forEach((x) => ($(x).hidden = x !== v)); if (v !== "result") sessionStorage.removeItem("open"); };
 const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
 const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 const mb = (b) => Math.round(b / 1048576) + " MB";
@@ -74,6 +75,14 @@ async function decode(file) {
 
 // ---------- Worker + công việc ----------
 let worker = null, job = null;
+// Chép xong: xin worker trả bộ nhớ mô hình (RAM + GPU) rồi mới đóng hẳn. Đóng ngang thì bộ nhớ
+// có thể còn treo một lúc; iPhone đầy RAM là Safari tự tải lại trang (lúc bấm Chia sẻ / Sao chép).
+function stopWorker() {
+  const w = worker; worker = null; if (!w) return;
+  w.onmessage = w.onerror = () => w.terminate();
+  w.postMessage({ type: "dispose" });
+  setTimeout(() => w.terminate(), 5000);
+}
 function newWorker() {
   worker?.terminate();
   worker = new Worker("worker.js", { type: "module" });
@@ -127,7 +136,7 @@ async function start(note, file) {
 
 async function finish() {
   const n = job.note; n.status = "done"; await saveNote(n);
-  job = null; keepAwake(false); worker.terminate(); worker = null;
+  job = null; keepAwake(false); stopWorker();
   await renderList(); openNote(n.id); toast("Xong rồi!");
 }
 
@@ -180,6 +189,7 @@ $("cancelBtn").onclick = async () => {
 let cur = null, audioUrl = null;
 async function openNote(id) {
   cur = await getNote(id); if (!cur) return show("home");
+  sessionStorage.setItem("open", id);
   $("resName").textContent = cur.name;
   $("resMeta").textContent = `${fmt(cur.duration)} · ${cur.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${cur.model === "base" ? "Chuẩn" : "Nhanh"}`;
   if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -212,5 +222,7 @@ $("txtBtn").onclick = () => out(cur.name + ".txt", plain(), "text/plain");
 $("srtBtn").onclick = () => out(cur.name + ".srt", srt(), "application/x-subrip");
 
 // ---------- Khởi động ----------
-renderCfg(); renderList(); show("home");
+renderCfg(); renderList();
+const reopen = sessionStorage.getItem("open");
+if (reopen) openNote(reopen); else show("home");
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
