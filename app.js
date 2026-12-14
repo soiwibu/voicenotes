@@ -80,15 +80,18 @@ function newWorker() {
   worker.onmessage = onMsg;
   worker.onerror = (e) => fail(e.message || "Worker lỗi (có thể do thiếu mạng lần đầu).");
 }
+// Chỉ đụng vào giao diện khi có gì thay đổi; thanh tiến độ dùng transform (không bắt trình duyệt tính lại bố cục).
+const setText = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
 const setProgress = (p, stage, pct) => {
-  if (stage) $("stage").textContent = stage;
-  $("barFill").style.width = Math.round(p * 100) + "%";
-  $("pct").textContent = pct ?? "";
+  if (stage) setText("stage", stage);
+  $("barFill").style.transform = `scaleX(${Math.min(1, Math.max(0, p)).toFixed(3)})`;
+  setText("pct", pct ?? "");
 };
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 function onMsg({ data: m }) {
   if (!job) return;
-  if (m.type === "download") setProgress(m.loaded / m.total, "Đang tải mô hình (chỉ lần đầu)…", mb(m.loaded) + " / " + mb(m.total));
+  if (m.type === "download") setProgress(m.p ?? m.loaded / m.total, "Đang tải mô hình (chỉ lần đầu)…", mb(m.loaded) + " / " + mb(m.total));
   else if (m.type === "ready") {
     localStorage.setItem("cached:" + job.note.model, "1");
     job.ready = true; setProgress(0, "Đang chép lời…", "");
@@ -119,7 +122,7 @@ async function start(note, file) {
   note.duration = job.audio.length / 16000; note.status = "running";
   await saveNote(note);
   setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
-  newWorker(); worker.postMessage({ type: "load", model: note.model });
+  newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS });
 }
 
 async function finish() {
