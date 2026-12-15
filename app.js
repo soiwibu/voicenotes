@@ -14,15 +14,27 @@ const size = (b) => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (
 const when = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
 
 // ---------- Cài đặt ----------
-const cfg = { lang: "auto", model: "base", ...JSON.parse(localStorage.getItem("cfg") || "{}") };
+const cfg = { lang: "auto", model: "small", ...JSON.parse(localStorage.getItem("cfg") || "{}") };
+const MODEL_NAME = { tiny: "Nhanh", base: "Chuẩn", small: "Chính xác" };
+// Bản mới có mô hình "Chính xác": chuyển máy cũ sang dùng nó một lần (sau đó ông chọn gì giữ nấy).
+if (!cfg.v2) { cfg.v2 = 1; if (cfg.model === "base") cfg.model = "small"; localStorage.setItem("cfg", JSON.stringify(cfg)); }
+// Lần trước đang nạp mô hình thì trang bị tải lại = máy thiếu RAM cho mô hình đó -> lùi về mô hình nhẹ hơn.
+const crashed = localStorage.getItem("loading");
+if (crashed) {
+  localStorage.removeItem("loading");
+  const down = { small: "base", base: "tiny" }[crashed];
+  if (down && cfg.model === crashed) { cfg.model = down; localStorage.setItem("cfg", JSON.stringify(cfg)); setTimeout(() => toast(`Máy thiếu bộ nhớ cho mô hình ${MODEL_NAME[crashed]}, đã chuyển sang ${MODEL_NAME[down]}`), 800); }
+}
 function renderCfg() {
   document.querySelectorAll(".seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.classList.toggle("on", cfg[g.dataset.key] === b.dataset.v)));
   const cached = localStorage.getItem("cached:" + cfg.model);
   $("modelNote").textContent = cached
     ? "Mô hình đã tải, dùng được cả khi không có mạng."
+    : cfg.model === "small"
+    ? "Chính xác nhất, chép chậm hơn ~3 lần. Lần đầu cần mạng để tải mô hình (~250 MB). Sau đó dùng offline."
     : cfg.model === "base"
-    ? "Lần đầu cần mạng để tải mô hình (~100–150 MB). Sau đó dùng offline."
-    : "Lần đầu cần mạng để tải mô hình (~40–70 MB). Sau đó dùng offline.";
+    ? "Lần đầu cần mạng để tải mô hình (~80 MB). Sau đó dùng offline."
+    : "Lần đầu cần mạng để tải mô hình (~40 MB). Sau đó dùng offline.";
 }
 document.querySelectorAll(".seg").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -124,12 +136,14 @@ function onMsg({ data: m }) {
     worker.postMessage({ type: "transcribe", audio: job.audio, language: job.note.lang, start: job.note.done }, [job.audio.buffer]);
     job.audio = null;
   } else if (m.type === "plan") job.note.total = m.total;
+  else if (m.type === "lang") job.note.detected = m.lang;
   else if (m.type === "chunk") onChunk(m);
   else if (m.type === "done") finish();
   else if (m.type === "error") fail(m.message);
 }
 
 async function onChunk(m) {
+  localStorage.removeItem("loading"); // đã chép xong một đoạn = máy chạy nổi mô hình này
   const n = job.note;
   n.segments.push(...m.segs); n.done = m.i + 1; n.total = m.total;
   await saveNote(n); // lưu từng đoạn, mất điện/đóng app vẫn còn
@@ -151,6 +165,7 @@ async function start(note, file) {
     return fail(`iPhone chỉ đọc được ${fmt(note.duration)} trên ${fmt(note.recSec)} đã thu. File gốc vẫn còn, nghe lại được.`);
   await saveNote(note);
   setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
+  localStorage.setItem("loading", note.model);
   newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS });
 }
 
@@ -166,6 +181,7 @@ async function finish() {
 }
 
 async function fail(msg) {
+  localStorage.removeItem("loading");
   const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;
   if (n) { stopped(n); await saveNote(n); }
   await renderList(); show("home");
@@ -184,10 +200,10 @@ function stopTracks() { rec?.stream.getTracks().forEach((t) => t.stop()); clearI
 $("recBtn").onclick = async () => {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Máy không hỗ trợ thu âm");
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 } }); }
   catch { return toast("Cần cho phép dùng micro (Cài đặt → Safari → Micro)"); }
   const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
-  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const mr = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 128000 });
   rec = { mr, stream, parts: [], t0: Date.now(), discard: false };
   mr.ondataavailable = (e) => e.data.size && rec.parts.push(e.data);
   mr.onstop = () => {
@@ -207,6 +223,7 @@ $("stopBtn").onclick = () => rec?.mr.state !== "inactive" && rec.mr.stop();
 $("discardBtn").onclick = () => { if (!rec) return; rec.discard = true; rec.mr.stop(); show("home"); };
 
 $("cancelBtn").onclick = async () => {
+  localStorage.removeItem("loading");
   const n = job?.note; job = null; keepAwake(false); worker?.terminate(); worker = null;
   if (n) { stopped(n); await saveNote(n); }
   await renderList(); show("home");
@@ -218,7 +235,7 @@ async function openNote(id) {
   cur = await getNote(id); if (!cur) return show("home");
   sessionStorage.setItem("open", id);
   $("resName").textContent = cur.name;
-  $("resMeta").textContent = [when(cur.createdAt), fmt(cur.duration), sizes[id] ? size(sizes[id]) : "", cur.lang === "vi" ? "Tiếng Việt" : "Tự động", cur.model === "base" ? "Chuẩn" : "Nhanh"].filter(Boolean).join(" · ");
+  $("resMeta").textContent = [when(cur.createdAt), fmt(cur.duration), sizes[id] ? size(sizes[id]) : "", cur.lang === "vi" ? "Tiếng Việt" : "Tự động" + (cur.detected ? ` (${cur.detected})` : ""), MODEL_NAME[cur.model]].filter(Boolean).join(" · ");
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   const f = await getFile(id); audioUrl = f ? URL.createObjectURL(f) : ""; $("player").src = audioUrl;
   $("resumeBox").hidden = cur.status === "done";
@@ -239,11 +256,12 @@ $("renameBtn").onclick = async () => {
 // Chép lại từ đầu, theo ngôn ngữ + chất lượng đang chọn ở màn hình chính.
 $("redoBtn").onclick = async () => {
   const f = await getFile(cur.id); if (!f) return toast("Không còn file âm thanh.");
-  if (!confirm(`Chép lại từ đầu? (${cfg.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${cfg.model === "base" ? "Chuẩn" : "Nhanh"}) Chữ cũ sẽ bị thay.`)) return;
+  if (!confirm(`Chép lại từ đầu? (${cfg.lang === "vi" ? "Tiếng Việt" : "Tự động"} · ${MODEL_NAME[cfg.model]}) Chữ cũ sẽ bị thay.`)) return;
   $("player").pause();
   const { segments, done, total, lang, model, duration } = cur;
   if (cur.status === "done") cur.prev = { segments, done, total, lang, model, duration };
   Object.assign(cur, { segments: [], done: 0, total: 0, lang: cfg.lang, model: cfg.model, status: "running" });
+  delete cur.detected;
   start(cur, f);
 };
 $("delBtn").onclick = async () => { if (!confirm("Xóa bản này và file âm thanh?")) return; await delNote(cur.id); await renderList(); show("home"); };

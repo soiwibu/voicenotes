@@ -19,8 +19,8 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 
 ## Cách dùng
 - Bấm **Thu âm** để thu trực tiếp (cho phép micro lần đầu; giữ màn hình sáng, khóa màn hình sẽ ngừng thu), bấm **Dừng và chép lời** khi xong. Hoặc bấm **Chọn file** → chọn mp3/m4a/wav (từ app Tệp, Voice Memos đã lưu vào Tệp…).
-- **Tự động** = Whisper tự đoán ngôn ngữ. **Tiếng Việt** = ép tiếng Việt (nên chọn nếu file toàn tiếng Việt xen vài từ Anh).
-- **Nhanh** = whisper-tiny, **Chuẩn** = whisper-base (chính xác hơn, chậm hơn).
+- **Tự động** = app tự đoán ngôn ngữ một lần ở đoạn có tiếng đầu tiên rồi dùng cho cả bài. **Tiếng Việt** = ép tiếng Việt (nên chọn nếu file toàn tiếng Việt xen vài từ Anh).
+- **Nhanh** = whisper-tiny, **Chuẩn** = whisper-base, **Chính xác** = whisper-small (mặc định, ~250 MB, chậm hơn ~3 lần). Nếu máy văng app lúc nạp mô hình, lần mở sau tự lùi xuống mô hình nhẹ hơn.
 - Giữ màn hình sáng, để app ở phía trước tới khi xong. Chép được lưu theo từng đoạn 30 giây; nếu bị ngắt, mở bản đó và bấm **Tiếp tục chép**.
 - Kết quả: bấm giờ để nghe lại đoạn đó, **Sao chép**, **Chia sẻ**, **Lưu .txt / .srt**.
 - **Bản ghi trong máy** (màn hình chính): danh sách bản ghi kèm ngày giờ, thời lượng, dung lượng; tổng dung lượng app đang dùng. Mở một bản để nghe lại, xem chữ, **Đổi tên**, **Chép lại** (theo ngôn ngữ/chất lượng đang chọn; lỗi giữa chừng thì giữ bản chữ cũ), **Xóa**. Tất cả lưu trong IndexedDB của iPhone.
@@ -30,7 +30,7 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 - `app.js`: giải mã âm thanh về mono 16 kHz (Web Audio), lưu bản ghi + file vào IndexedDB, Wake Lock.
 - `sw.js`: code app lấy bản mới trên mạng trước (tự cập nhật), mất mạng thì dùng bản đã lưu; thư viện (jsDelivr) lưu cố định để offline. Mô hình do transformers.js tự cache.
 - **Phát hành bản mới:** đổi số `V` trong `sw.js` (vd. `voicenotes-v2` → `voicenotes-v3`). App trên iPhone tự nhận và tự tải lại; nút **Kiểm tra cập nhật** ở màn hình chính để kiểm tra ngay.
-- Thư viện nạp từ jsDelivr (`@huggingface/transformers@3.8.1`), mô hình từ Hugging Face `onnx-community/whisper-{tiny,base}`.
+- Thư viện nạp từ jsDelivr (`@huggingface/transformers@3.8.1`), mô hình từ Hugging Face `onnx-community/whisper-{tiny,base}` và `Xenova/whisper-small`.
 
 ## Android (APK)
 Thư mục `android/` là app Android nhỏ bọc web app này: mở https://soiwibu.github.io/voicenotes/ trong WebView, nên luôn chạy bản web mới nhất, không cần cài lại. Phần Android chỉ lo quyền micro, chọn file, Chia sẻ, Sao chép và giữ màn hình sáng.
