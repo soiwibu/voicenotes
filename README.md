@@ -43,3 +43,10 @@ App mở trong cửa sổ riêng, có icon trên Dock, tự cập nhật giống
 Thư mục `android/` là app Android nhỏ bọc web app này: mở https://soiwibu.github.io/voicenotes/ trong WebView, nên luôn chạy bản web mới nhất, không cần cài lại. Phần Android chỉ lo quyền micro, chọn file, Chia sẻ, Sao chép và giữ màn hình sáng.
 - Tải: https://github.com/soiwibu/voicenotes/releases/download/android/VoiceNotes.apk
 - GitHub Actions (`.github/workflows/android.yml`) tự build lại APK khi `android/` đổi. Key ký cố định (`android/debug.keystore`) nên bản mới cài đè được, không mất dữ liệu.
+
+## Mac (DMG)
+Thư mục `mac/` là app Mac nhỏ bọc web app này (Swift + WKWebView): mở https://soiwibu.github.io/voicenotes/ trong cửa sổ riêng, nên luôn chạy bản web mới nhất, không cần cài lại. Phần Mac chỉ lo quyền micro, chọn file, hộp thoại Lưu file, đổi tên/xóa (prompt/confirm), Chia sẻ, Sao chép và giữ Mac không ngủ khi đang thu/chép. Kéo thả file vào cửa sổ vẫn dùng được. Chạy trên Apple silicon và Intel, macOS 12 trở lên.
+- Tải: https://github.com/soiwibu/voicenotes/releases/download/mac/VoiceNotes.dmg
+- Cài: mở file .dmg, kéo **VoiceNotes** vào **Applications**.
+- **Lần đầu mở** (app chưa ký với Apple nên macOS chặn): trong Applications **chuột phải VoiceNotes → Mở → Mở**. Trên macOS 15 Sequoia trở lên cách này không còn hiện nút Mở: mở VoiceNotes một lần (bấm Xong), vào **Cài đặt hệ thống → Quyền riêng tư & Bảo mật**, kéo xuống bấm **Vẫn mở** (Open Anyway), nhập mật khẩu. Chỉ cần làm một lần.
+- GitHub Actions (`.github/workflows/mac.yml`) tự build lại DMG trên máy macOS của GitHub khi `mac/` đổi. Build tay trên Mac: `./mac/build.sh`.
