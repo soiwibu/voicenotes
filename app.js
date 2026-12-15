@@ -13,6 +13,33 @@ const mb = (b) => Math.round(b / 1048576) + " MB";
 const size = (b) => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB");
 const when = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
 
+// ---------- Thiết bị: iPhone / iPad / Mac / máy khác ----------
+const UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isMac = !isIOS && /Macintosh/.test(UA);
+const isSafari = /Safari/.test(UA) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(UA);
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const devName = isIOS ? (/iPhone|iPod/.test(UA) ? "iPhone" : "iPad") : isMac ? "Mac" : "máy";
+const micHelp = isMac ? "Cần cho phép dùng micro (Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Micrô)"
+  : isIOS ? "Cần cho phép dùng micro (Cài đặt → Safari → Micro)" : "Cần cho phép dùng micro";
+if (isMac) {
+  $("recWarn").textContent = "Để cửa sổ này mở trong lúc thu. Gập máy hoặc để Mac ngủ sẽ làm ngừng thu.";
+  $("workWarn").textContent = "Cứ dùng app khác trong lúc chờ, chỉ cần đừng đóng cửa sổ này và đừng để Mac ngủ.";
+} else if (devName !== "iPhone") ["recWarn", "workWarn"].forEach((id) => ($(id).textContent = $(id).textContent.replace("iPhone", devName)));
+
+// Gợi ý cài thành app riêng (chỉ hiện khi đang mở bằng trình duyệt, bấm "Để sau" là ẩn luôn).
+let installEvt = null;
+function showInstall(text, btn) {
+  if (standalone || localStorage.getItem("installHide")) return;
+  $("installText").textContent = text; $("installBtn").hidden = !btn; $("installBox").hidden = false;
+}
+if (isMac && isSafari) showInstall("Cài thành app trên Mac: trên thanh menu Safari chọn Tệp → Thêm vào Dock (File → Add to Dock). App mở trong cửa sổ riêng, có icon trên Dock, chạy được khi không có mạng.");
+else if (isIOS && isSafari) showInstall("Cài thành app: bấm Chia sẻ (hoặc nút ⋯ rồi Chia sẻ) → Thêm vào MH chính.");
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; showInstall("Cài VoiceNotes thành app riêng: mở từ Dock / màn hình chính, chạy được khi không có mạng.", true); });
+addEventListener("appinstalled", () => ($("installBox").hidden = true));
+$("installBtn").onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("installBox").hidden = true; };
+$("installClose").onclick = () => { localStorage.setItem("installHide", "1"); $("installBox").hidden = true; };
+
 // ---------- Cài đặt ----------
 const cfg = { lang: "auto", model: "small", ...JSON.parse(localStorage.getItem("cfg") || "{}") };
 const MODEL_NAME = { tiny: "Nhanh", base: "Chuẩn", small: "Chính xác" };
@@ -125,7 +152,6 @@ const setProgress = (p, stage, pct) => {
   $("barFill").style.transform = `scaleX(${Math.min(1, Math.max(0, p)).toFixed(3)})`;
   setText("pct", pct ?? "");
 };
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 function onMsg({ data: m }) {
   if (!job) return;
@@ -137,6 +163,7 @@ function onMsg({ data: m }) {
     job.audio = null;
   } else if (m.type === "plan") job.note.total = m.total;
   else if (m.type === "lang") job.note.detected = m.lang;
+  else if (m.type === "fallback") { localStorage.setItem("nogpu", "1"); setText("stage", "GPU lỗi, chuyển sang chế độ thường…"); }
   else if (m.type === "chunk") onChunk(m);
   else if (m.type === "done") finish();
   else if (m.type === "error") fail(m.message);
@@ -162,11 +189,11 @@ async function start(note, file) {
   note.duration = job.audio.length / 16000; note.status = "running";
   // Bản thu mà giải mã ra ngắn hơn hẳn thời gian đã thu = iPhone đọc thiếu, chép tiếp sẽ ra chữ trống.
   if (note.recSec > 3 && note.duration < note.recSec * 0.6)
-    return fail(`iPhone chỉ đọc được ${fmt(note.duration)} trên ${fmt(note.recSec)} đã thu. File gốc vẫn còn, nghe lại được.`);
+    return fail(`${devName} chỉ đọc được ${fmt(note.duration)} trên ${fmt(note.recSec)} đã thu. File gốc vẫn còn, nghe lại được.`);
   await saveNote(note);
   setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
   localStorage.setItem("loading", note.model);
-  newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS });
+  newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS || !!localStorage.getItem("nogpu") });
 }
 
 // Dừng giữa chừng (lỗi / bấm Hủy): nếu đang "Chép lại" thì trả lại bản chữ cũ, không để mất.
@@ -201,7 +228,7 @@ $("recBtn").onclick = async () => {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Máy không hỗ trợ thu âm");
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 } }); }
-  catch { return toast("Cần cho phép dùng micro (Cài đặt → Safari → Micro)"); }
+  catch { return toast(micHelp); }
   const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
   const mr = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 128000 });
   rec = { mr, stream, parts: [], t0: Date.now(), discard: false };
@@ -228,6 +255,23 @@ $("cancelBtn").onclick = async () => {
   if (n) { stopped(n); await saveNote(n); }
   await renderList(); show("home");
 };
+
+// ---------- Kéo thả file (Mac / máy tính) + mở file từ Finder (Chrome) ----------
+const isMedia = (f) => /^(audio|video)\//.test(f.type) || /\.(m4a|mp3|wav|aac|caf|mp4|mov|ogg|opus|flac|webm)$/i.test(f.name);
+let dragN = 0;
+const dropOff = () => { dragN = 0; $("dropZone").hidden = true; };
+addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (++dragN === 1 && !job && !rec) $("dropZone").hidden = false; });
+addEventListener("dragleave", () => { if (--dragN <= 0) dropOff(); });
+addEventListener("dragover", (e) => e.preventDefault()); // không cho trình duyệt tự mở file
+addEventListener("drop", (e) => {
+  e.preventDefault(); dropOff();
+  const f = [...(e.dataTransfer?.files || [])].find(isMedia);
+  if (!f) return toast("Chỉ nhận file âm thanh hoặc video");
+  if (job || rec) return toast("Đang bận, đợi xong rồi thả lại nha");
+  $("player").pause(); addFile(f);
+});
+window.launchQueue?.setConsumer(async ({ files }) => { if (files?.length && !job && !rec) addFile(await files[0].getFile()); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("result").hidden) $("backBtn").click(); });
 
 // ---------- Màn hình kết quả ----------
 let cur = null, audioUrl = null;

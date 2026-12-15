@@ -1,4 +1,4 @@
-# VoiceNotes – chuyển giọng nói thành chữ trên iPhone
+# VoiceNotes – chuyển giọng nói thành chữ trên iPhone, Mac, Android
 
 App web thuần HTML/CSS/JS. Whisper (transformers.js) chạy ngay trên máy, không server, không API key, âm thanh không rời khỏi iPhone.
 
@@ -16,6 +16,12 @@ iPhone không vào được `localhost` của máy tính, và app cần **https*
 4. Mở app từ icon, **bật mạng lần đầu**, chọn một file ngắn để app tải mô hình (~100–150 MB). Từ lần sau chạy offline.
 
 (Trên GitHub Pages chỉ có code app, file âm thanh và chữ của ông không bao giờ được gửi đi đâu.)
+
+## Cài lên Mac
+Cùng một app web, không cần tải gì thêm:
+- **Safari** (macOS Sonoma 14 trở lên): mở https://soiwibu.github.io/voicenotes/ → menu **Tệp → Thêm vào Dock** (File → Add to Dock).
+- **Chrome / Edge**: mở link → bấm nút **Cài app** trong app (hoặc biểu tượng cài trên thanh địa chỉ). Bản Chrome còn cho mở file âm thanh từ Finder bằng VoiceNotes (chuột phải → Mở bằng).
+App mở trong cửa sổ riêng, có icon trên Dock, tự cập nhật giống iPhone. Trên Mac có thể **kéo thả** file (m4a, mp3, wav, mov…) vào cửa sổ để chép lời. Mac dùng GPU (WebGPU) nếu có cho nhanh; GPU lỗi thì tự chuyển sang chế độ thường và nhớ luôn cho lần sau.
 
 ## Cách dùng
 - Bấm **Thu âm** để thu trực tiếp (cho phép micro lần đầu; giữ màn hình sáng, khóa màn hình sẽ ngừng thu), bấm **Dừng và chép lời** khi xong. Hoặc bấm **Chọn file** → chọn mp3/m4a/wav (từ app Tệp, Voice Memos đã lưu vào Tệp…).
