@@ -27,6 +27,7 @@ App mở trong cửa sổ riêng, có icon trên Dock, tự cập nhật giống
 - Bấm **Thu âm** để thu trực tiếp (cho phép micro lần đầu; giữ màn hình sáng, khóa màn hình sẽ ngừng thu), bấm **Dừng và chép lời** khi xong. Hoặc bấm **Chọn file** → chọn mp3/m4a/wav (từ app Tệp, Voice Memos đã lưu vào Tệp…).
 - **Tự động** = app tự đoán ngôn ngữ một lần ở đoạn có tiếng đầu tiên rồi dùng cho cả bài. **Tiếng Việt** = ép tiếng Việt (nên chọn nếu file toàn tiếng Việt xen vài từ Anh).
 - **Nhanh** = whisper-tiny, **Chuẩn** = whisper-base, **Chính xác** = whisper-small (mặc định, ~250 MB, chậm hơn ~3 lần). Nếu máy văng app lúc nạp mô hình, lần mở sau tự lùi xuống mô hình nhẹ hơn.
+- Trên **Mac có GPU** (M1 trở lên), **Chính xác** dùng whisper-large-v3-turbo (~1,6 GB, chính xác hơn hẳn). Nạp lỗi thì tự dùng whisper-small; nếu trang bị văng lúc nạp thì lần sau tắt turbo luôn.
 - Giữ màn hình sáng, để app ở phía trước tới khi xong. Chép được lưu theo từng đoạn 30 giây; nếu bị ngắt, mở bản đó và bấm **Tiếp tục chép**.
 - Kết quả: bấm giờ để nghe lại đoạn đó, **Sao chép**, **Chia sẻ**, **Lưu .txt / .srt**.
 - **Bản ghi trong máy** (màn hình chính): danh sách bản ghi kèm ngày giờ, thời lượng, dung lượng; tổng dung lượng app đang dùng. Mở một bản để nghe lại, xem chữ, **Đổi tên**, **Chép lại** (theo ngôn ngữ/chất lượng đang chọn; lỗi giữa chừng thì giữ bản chữ cũ), **Xóa**. Tất cả lưu trong IndexedDB của iPhone.
