@@ -98,7 +98,7 @@ async function detectLang(part) {
 const looped = (t) => /(.{3,}?)(?:\s*\1){3,}/.test(t) || (() => { const w = t.split(/\s+/); return w.length >= 24 && new Set(w).size / w.length < 0.3; })();
 const junk = /ghiền mì gõ|hãy subscribe|subscribe cho kênh|đăng ký kênh để|la la school|amara\.org/i;
 
-async function run(part, o) {
+async function recognize(part, o) {
   const sup = asr.model.generation_config.suppress_tokens || [];
   let r = await asr(part, { ...o, logits_processor: procs(new Suppress(sup)) });
   const text = (r.chunks || []).map((c) => c.text).join(" ");
@@ -116,7 +116,7 @@ async function transcribe({ audio, language, start }) {
     const part = audio.subarray(s, e), off = s / SR, segs = [];
     if (rms(part) > 0.0008) {
       if (!lang) { lang = (await detectLang(part).catch(() => null)) || "vi"; post({ type: "lang", lang }); }
-      const r = await run(part, { task: "transcribe", return_timestamps: true, language: lang });
+      const r = await recognize(part, { task: "transcribe", return_timestamps: true, language: lang });
       for (const c of r.chunks || []) {
         const text = (c.text || "").trim();
         if (!text || junk.test(text)) continue;
