@@ -7,15 +7,17 @@ env.useBrowserCache = true; // mô hình lưu trong Cache Storage, chỉ tải m
 const SR = 16000, CHUNK = 30 * SR, SEARCH = 4 * SR;
 // tiny/base sai nhiều với tiếng Việt. small (~250 MB, bản q8) chính xác hơn hẳn, chậm hơn ~3 lần.
 const MODELS = { tiny: "onnx-community/whisper-tiny", base: "onnx-community/whisper-base", small: "Xenova/whisper-small" };
+// Riêng Mac có GPU: "Chính xác" dùng large-v3-turbo (chính xác hơn small nhiều, GPU chạy vẫn nhanh).
+const TURBO = "onnx-community/whisper-large-v3-turbo";
 let asr = null, loaded = "", device = "";
 
 const post = (m) => self.postMessage(m);
 
-async function hasWebGPU() {
-  try { return !!(self.navigator.gpu && (await self.navigator.gpu.requestAdapter())); } catch { return false; }
+async function gpuAdapter() {
+  try { return (self.navigator.gpu && (await self.navigator.gpu.requestAdapter())) || null; } catch { return null; }
 }
 
-async function load(model, ios, silent) {
+async function load(model, ios, silent, turbo) {
   const key = model;
   if (asr && loaded === key) return post({ type: "ready", device });
   // Thư viện báo tiến độ cho từng mẩu nhỏ tải về (hàng nghìn lần). Gửi hết sang giao diện
@@ -41,7 +43,17 @@ async function load(model, ios, silent) {
   };
   // iPhone/iPad: bỏ WebGPU. Bản WebGPU phải tải bộ mã hóa fp32 to hơn nhiều và tốn RAM;
   // nếu lỗi giữa chừng thì còn tải thêm bản WASM nữa -> dễ đầy bộ nhớ, Safari văng app.
-  if (!ios && (await hasWebGPU())) {
+  const gpu = ios ? null : await gpuAdapter();
+  // Turbo cần GPU hỗ trợ số thực 16-bit (Mac M1 trở lên có). Lỗi gì cũng lùi về mô hình small như cũ.
+  if (gpu && turbo && model === "small" && gpu.features.has("shader-f16")) {
+    try {
+      asr = await pipeline("automatic-speech-recognition", TURBO, { device: "webgpu", dtype: { encoder_model: "fp16", decoder_model_merged: "q4" }, progress_callback });
+      device = "webgpu"; loaded = key;
+      if (!silent) post({ type: "ready", device, turbo: true });
+      return;
+    } catch (e) { console.warn("Turbo lỗi, dùng mô hình small", e); asr = null; files = {}; best = 0; }
+  }
+  if (gpu) {
     try { asr = await tryDevice("webgpu"); device = "webgpu"; }
     catch (e) { console.warn("WebGPU lỗi, chuyển sang WASM", e); asr = null; files = {}; best = 0; }
   }
@@ -146,7 +158,7 @@ async function transcribe({ audio, language, start }) {
 
 self.onmessage = async ({ data }) => {
   try {
-    if (data.type === "load") await load(data.model, data.ios);
+    if (data.type === "load") await load(data.model, data.ios, false, data.turbo);
     else if (data.type === "transcribe") await transcribe(data);
     else if (data.type === "dispose") { await asr?.dispose(); asr = null; loaded = ""; post({ type: "disposed" }); }
   } catch (err) {

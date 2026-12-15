@@ -47,16 +47,24 @@ const MODEL_NAME = { tiny: "Nhanh", base: "Chuẩn", small: "Chính xác" };
 if (!cfg.v2) { cfg.v2 = 1; if (cfg.model === "base") cfg.model = "small"; localStorage.setItem("cfg", JSON.stringify(cfg)); }
 // Lần trước đang nạp mô hình thì trang bị tải lại = máy thiếu RAM cho mô hình đó -> lùi về mô hình nhẹ hơn.
 const crashed = localStorage.getItem("loading");
-if (crashed) {
+// Mac: trang chết lúc nạp turbo -> tắt turbo, giữ "Chính xác" bằng mô hình small.
+const turboOn = () => isMac && !localStorage.getItem("nogpu") && !localStorage.getItem("noturbo");
+if (crashed === "small" && turboOn()) {
+  localStorage.removeItem("loading"); localStorage.setItem("noturbo", "1");
+  setTimeout(() => toast("Mac thiếu bộ nhớ cho mô hình turbo, đã chuyển về mô hình Chính xác thường"), 800);
+} else if (crashed) {
   localStorage.removeItem("loading");
   const down = { small: "base", base: "tiny" }[crashed];
   if (down && cfg.model === crashed) { cfg.model = down; localStorage.setItem("cfg", JSON.stringify(cfg)); setTimeout(() => toast(`Máy thiếu bộ nhớ cho mô hình ${MODEL_NAME[crashed]}, đã chuyển sang ${MODEL_NAME[down]}`), 800); }
 }
+const cacheKey = (m) => "cached:" + (m === "small" && turboOn() ? "turbo" : m);
 function renderCfg() {
   document.querySelectorAll(".seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.classList.toggle("on", cfg[g.dataset.key] === b.dataset.v)));
-  const cached = localStorage.getItem("cached:" + cfg.model);
+  const cached = localStorage.getItem(cacheKey(cfg.model));
   $("modelNote").textContent = cached
     ? "Mô hình đã tải, dùng được cả khi không có mạng."
+    : cfg.model === "small" && turboOn()
+    ? "Chính xác nhất (Whisper large-v3-turbo, chạy bằng GPU của Mac). Lần đầu cần mạng để tải mô hình (~1,6 GB). Sau đó dùng offline."
     : cfg.model === "small"
     ? "Chính xác nhất, chép chậm hơn ~3 lần. Lần đầu cần mạng để tải mô hình (~250 MB). Sau đó dùng offline."
     : cfg.model === "base"
@@ -157,13 +165,14 @@ function onMsg({ data: m }) {
   if (!job) return;
   if (m.type === "download") setProgress(m.p ?? m.loaded / m.total, "Đang tải mô hình (chỉ lần đầu)…", mb(m.loaded) + " / " + mb(m.total));
   else if (m.type === "ready") {
-    localStorage.setItem("cached:" + job.note.model, "1");
+    localStorage.setItem("cached:" + (m.turbo ? "turbo" : job.note.model), "1");
+    if (m.turbo) job.note.turbo = true; else delete job.note.turbo;
     job.ready = true; setProgress(0, "Đang chép lời…", "");
     worker.postMessage({ type: "transcribe", audio: job.audio, language: job.note.lang, start: job.note.done }, [job.audio.buffer]);
     job.audio = null;
   } else if (m.type === "plan") job.note.total = m.total;
   else if (m.type === "lang") job.note.detected = m.lang;
-  else if (m.type === "fallback") { localStorage.setItem("nogpu", "1"); setText("stage", "GPU lỗi, chuyển sang chế độ thường…"); }
+  else if (m.type === "fallback") { localStorage.setItem("nogpu", "1"); delete job.note.turbo; setText("stage", "GPU lỗi, chuyển sang chế độ thường…"); }
   else if (m.type === "chunk") onChunk(m);
   else if (m.type === "done") finish();
   else if (m.type === "error") fail(m.message);
@@ -191,9 +200,9 @@ async function start(note, file) {
   if (note.recSec > 3 && note.duration < note.recSec * 0.6)
     return fail(`${devName} chỉ đọc được ${fmt(note.duration)} trên ${fmt(note.recSec)} đã thu. File gốc vẫn còn, nghe lại được.`);
   await saveNote(note);
-  setProgress(0, localStorage.getItem("cached:" + note.model) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
+  setProgress(0, localStorage.getItem(cacheKey(note.model)) ? "Đang nạp mô hình…" : "Đang tải mô hình (chỉ lần đầu)…", "");
   localStorage.setItem("loading", note.model);
-  newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS || !!localStorage.getItem("nogpu") });
+  newWorker(); worker.postMessage({ type: "load", model: note.model, ios: isIOS || !!localStorage.getItem("nogpu"), turbo: turboOn() });
 }
 
 // Dừng giữa chừng (lỗi / bấm Hủy): nếu đang "Chép lại" thì trả lại bản chữ cũ, không để mất.
@@ -279,7 +288,7 @@ async function openNote(id) {
   cur = await getNote(id); if (!cur) return show("home");
   sessionStorage.setItem("open", id);
   $("resName").textContent = cur.name;
-  $("resMeta").textContent = [when(cur.createdAt), fmt(cur.duration), sizes[id] ? size(sizes[id]) : "", cur.lang === "vi" ? "Tiếng Việt" : "Tự động" + (cur.detected ? ` (${cur.detected})` : ""), MODEL_NAME[cur.model]].filter(Boolean).join(" · ");
+  $("resMeta").textContent = [when(cur.createdAt), fmt(cur.duration), sizes[id] ? size(sizes[id]) : "", cur.lang === "vi" ? "Tiếng Việt" : "Tự động" + (cur.detected ? ` (${cur.detected})` : ""), MODEL_NAME[cur.model] + (cur.turbo ? " (turbo)" : "")].filter(Boolean).join(" · ");
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   const f = await getFile(id); audioUrl = f ? URL.createObjectURL(f) : ""; $("player").src = audioUrl;
   $("resumeBox").hidden = cur.status === "done";
