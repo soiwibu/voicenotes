@@ -1,0 +1,33 @@
+name: Build Mac DMG
+
+on:
+  push:
+    branches: [main]
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  pull_request:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./mac/build.sh ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceNotes-dmg
+          path: mac/build/VoiceNotes.dmg
+      - name: Publish to the "mac" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete mac --yes --cleanup-tag || true
+          gh release create mac mac/build/VoiceNotes.dmg --target "$GITHUB_SHA" --latest=false \
+            --title "VoiceNotes cho Mac" \
+            --notes "Tải VoiceNotes.dmg, mở ra rồi kéo VoiceNotes vào thư mục Applications. Chạy trên Mac Apple silicon (M1…) và Intel, macOS 12 trở lên. Lần đầu mở: xem hướng dẫn trong README. App luôn chạy bản web mới nhất, không cần cài lại khi app web cập nhật."
