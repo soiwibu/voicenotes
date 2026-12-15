@@ -21,13 +21,18 @@
   <section id="home" class="view">
     <header>
       <h1>VoiceNotes</h1>
-      <p class="sub">Chuyển giọng nói thành chữ ngay trên iPhone. Âm thanh không rời khỏi máy.</p>
+      <p class="sub" id="sub">Chuyển giọng nói thành chữ ngay trên máy, âm thanh không gửi đi đâu.</p>
     </header>
 
+    <div id="installBox" class="install" hidden>
+      <p id="installText"></p>
+      <div class="install-btns"><button class="primary" id="installBtn" hidden>Cài app</button><button class="ghost" id="installClose">Để sau</button></div>
+    </div>
     <label class="big" id="pickBtn">
-      <input id="file" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac,.caf,.mp4" hidden>
+      <input id="file" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aac,.caf,.mp4,.mov" hidden>
       <span class="big-ico">🎙️</span>
       <span>Chọn file</span>
+      <span class="drop-hint">hoặc kéo thả file âm thanh vào đây</span>
     </label>
 
     <button class="rec-btn" id="recBtn"><span class="dot"></span>Thu âm</button>
@@ -66,7 +71,7 @@
     <div class="rec-live"><span class="dot live-dot"></span>Đang thu âm</div>
     <div class="timer" id="timer">0:00</div>
     <button class="stop" id="stopBtn">Dừng và chép lời</button>
-    <p class="warn">Giữ màn hình sáng và để app ở phía trước. Khóa màn hình hoặc chuyển app khác sẽ làm iPhone ngừng thu.</p>
+    <p class="warn" id="recWarn">Giữ màn hình sáng và để app ở phía trước. Khóa màn hình hoặc chuyển app khác sẽ làm iPhone ngừng thu.</p>
     <button class="ghost" id="discardBtn">Bỏ bản thu</button>
   </section>
 
@@ -76,7 +81,7 @@
     <div class="stage" id="stage">Đang chuẩn bị…</div>
     <div class="bar"><div id="barFill"></div></div>
     <div class="pct" id="pct"></div>
-    <p class="warn">Giữ màn hình sáng và để app ở phía trước. Nếu chuyển app khác, iPhone có thể tạm dừng việc chép.</p>
+    <p class="warn" id="workWarn">Giữ màn hình sáng và để app ở phía trước. Nếu chuyển app khác, iPhone có thể tạm dừng việc chép.</p>
     <div id="live" class="live"></div>
     <button class="ghost" id="cancelBtn">Hủy</button>
   </section>
@@ -109,6 +114,7 @@
 
 </main>
 <div id="toast" role="status"></div>
+<div id="dropZone" hidden><div>Thả file vào đây để chép lời</div></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

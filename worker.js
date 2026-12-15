@@ -15,7 +15,7 @@ async function hasWebGPU() {
   try { return !!(self.navigator.gpu && (await self.navigator.gpu.requestAdapter())); } catch { return false; }
 }
 
-async function load(model, ios) {
+async function load(model, ios, silent) {
   const key = model;
   if (asr && loaded === key) return post({ type: "ready", device });
   // Thư viện báo tiến độ cho từng mẩu nhỏ tải về (hàng nghìn lần). Gửi hết sang giao diện
@@ -47,7 +47,22 @@ async function load(model, ios) {
   }
   if (!asr) { asr = await tryDevice("wasm"); device = "wasm"; }
   loaded = key;
-  post({ type: "ready", device });
+  if (!silent) post({ type: "ready", device });
+}
+
+// WebGPU nạp được nhưng chạy lỗi (vài bản Safari / card đồ họa): chuyển sang WASM rồi chạy lại đúng đoạn đó.
+async function run(part, o) {
+  try { return await asr(part, o); }
+  catch (e) {
+    if (device !== "webgpu") throw e;
+    console.warn("WebGPU chạy lỗi, chuyển sang WASM", e);
+    post({ type: "fallback" });
+    const m = loaded;
+    try { await asr.dispose(); } catch {}
+    asr = null; loaded = "";
+    await load(m, true, true);
+    return asr(part, o);
+  }
 }
 
 // Cắt chỗ im lặng nhất trong 4 giây cuối của mỗi đoạn 30 giây, để không cắt giữa từ.
@@ -100,10 +115,10 @@ const junk = /ghiền mì gõ|hãy subscribe|subscribe cho kênh|đăng ký kên
 
 async function recognize(part, o) {
   const sup = asr.model.generation_config.suppress_tokens || [];
-  let r = await asr(part, { ...o, logits_processor: procs(new Suppress(sup)) });
+  let r = await run(part, { ...o, logits_processor: procs(new Suppress(sup)) });
   const text = (r.chunks || []).map((c) => c.text).join(" ");
   // Bị lặp thì chép lại đoạn đó, cấm lặp cụm 5 từ.
-  if (looped(text)) r = await asr(part, { ...o, no_repeat_ngram_size: 5, logits_processor: procs(new Suppress(sup)) });
+  if (looped(text)) r = await run(part, { ...o, no_repeat_ngram_size: 5, logits_processor: procs(new Suppress(sup)) });
   return r;
 }
 
